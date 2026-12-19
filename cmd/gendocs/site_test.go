@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"html"
+	"image/png"
 	"regexp"
 	"strings"
 	"testing"
@@ -370,5 +372,82 @@ func TestVerificationFiles_matchWhatGoogleIssued(t *testing.T) {
 	got := string(verificationFiles()["site/google398fb29c0f7ca94a.html"])
 	if got != "google-site-verification: google398fb29c0f7ca94a.html" {
 		t.Fatalf("verification file = %q", got)
+	}
+}
+
+func TestGenerate_includes512pxManifestIcon(t *testing.T) {
+	files, err := sitePages()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	icon, ok := files["site/gitverse-favicon-512.png"]
+	if !ok {
+		t.Fatal("generated site is missing the 512px manifest icon")
+	}
+
+	img, err := png.Decode(bytes.NewReader(icon))
+	if err != nil {
+		t.Fatalf("invalid manifest icon PNG: %v", err)
+	}
+
+	if got := img.Bounds().Size(); got.X != 512 || got.Y != 512 {
+		t.Fatalf("manifest icon dimensions = %dx%d, want 512x512", got.X, got.Y)
+	}
+}
+
+func TestGenerate_webManifest(t *testing.T) {
+	data, err := webManifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var manifest struct {
+		Name            string `json:"name"`
+		ShortName       string `json:"short_name"`
+		StartURL        string `json:"start_url"`
+		Display         string `json:"display"`
+		BackgroundColor string `json:"background_color"`
+		ThemeColor      string `json:"theme_color"`
+		Icons           []struct {
+			Src   string `json:"src"`
+			Sizes string `json:"sizes"`
+			Type  string `json:"type"`
+		} `json:"icons"`
+	}
+
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatalf("invalid web manifest JSON: %v", err)
+	}
+
+	if manifest.Name != "GitVerse" ||
+		manifest.ShortName != "GitVerse" ||
+		manifest.StartURL != "/" ||
+		manifest.Display != "standalone" ||
+		manifest.BackgroundColor != "#0a0a0b" ||
+		manifest.ThemeColor != "#0a0a0b" {
+		t.Errorf("unexpected manifest metadata: %+v", manifest)
+	}
+
+	if len(manifest.Icons) != 2 {
+		t.Fatalf("got %d icons, want 2", len(manifest.Icons))
+	}
+
+	wantIcons := []struct {
+		src   string
+		sizes string
+		typ   string
+	}{
+		{"/gitverse-favicon.png", "1254x1254", "image/png"},
+		{"/gitverse-favicon-512.png", "512x512", "image/png"},
+	}
+
+	for i, want := range wantIcons {
+		icon := manifest.Icons[i]
+		if icon.Src != want.src ||
+			icon.Sizes != want.sizes ||
+			icon.Type != want.typ {
+			t.Errorf("icon[%d] = %+v, want %+v", i, icon, want)
+		}
 	}
 }
